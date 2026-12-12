@@ -38,6 +38,9 @@ input:not([type="range"]), select { width: 100%; padding: .35rem; border: 1px so
 .signal[data-warning="true"], .error { color: #8b3216; }
 .graph { display: block; width: 100%; height: auto; background: #eaf3ee; margin-block: .5rem; border-radius: .35rem; }
 .history { display: grid; gap: .4rem; list-style: none; padding: 0; margin-top: .6rem; }
+[data-measure-cover] { padding: .4rem .55rem; background: #eef4f0; border-radius: .35rem; margin-top: .45rem; }
+[data-measure-state] { font-weight: 600; margin-top: .5rem; }
+[data-measure-record] { color: #4a6260; font-size: .92rem; margin-top: .35rem; }
 @media (max-width: 590px) {
   .hero { padding-block: 1.4rem; }
   .board { grid-template-columns: 1fr; }

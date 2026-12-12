@@ -7,6 +7,7 @@ export const standard = {
 };
 
 export function kind(path) {
+  if (path.startsWith('/api/segment/')) return 'segment';
   if (path.endsWith('.wav')) return 'audio';
   if (path.startsWith('/api/outline/')) return 'waveform';
   if (path.endsWith('.js')) return 'script';
@@ -70,6 +71,12 @@ export async function trace(context, page, origin) {
   return {
     boundary(name) { phase = name; },
     rows() { return all.slice(); },
+    async setOffline(offline) {
+      await cdp.send('Network.emulateNetworkConditions', {
+        offline, latency: standard.latency,
+        downloadThroughput: standard.downloadThroughput, uploadThroughput: standard.uploadThroughput,
+      });
+    },
     async metrics() {
       const {metrics} = await cdp.send('Performance.getMetrics');
       const values = Object.fromEntries(metrics.filter(item => ['ScriptDuration', 'TaskDuration',

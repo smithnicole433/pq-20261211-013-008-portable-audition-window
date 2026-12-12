@@ -1,8 +1,8 @@
 import {createServer} from 'node:http';
 import {readFile} from 'node:fs/promises';
 import {extname, resolve} from 'node:path';
-import {check, Invalid} from '../programme/contract.js';
-import {waveform, wav, signature} from '../media/wave.js';
+import {check, Invalid, whole} from '../programme/contract.js';
+import {waveform, wav, signature, readPcm} from '../media/wave.js';
 import {sourceInfo} from '../media/sources.js';
 import {dispatchSlip} from '../programme/report.js';
 
@@ -54,6 +54,23 @@ function sendAudio(request, response, id, generation) {
   emit(response, 200, 'audio/wav', body, {...headers, 'content-length': body.length});
 }
 
+function sendSegment(response, id, generation, search) {
+  const info = sourceInfo(id);
+  check(info && info.generation === generation, 'unknown_audio', '没有该版本的音源', 404);
+  const params = new URLSearchParams(search);
+  const from = Number(params.get('from'));
+  const frames = Number(params.get('frames'));
+  whole(from, 0, info.frames - 1, '切片起点');
+  whole(frames, 1, info.frames, '切片长度');
+  check(from + frames <= info.frames, 'bad_range', '切片超出音源范围', 422);
+  const body = readPcm(id, from, frames);
+  const etag = '"' + signature(id) + '-' + from + '-' + frames + '"';
+  emit(response, 200, 'application/octet-stream', body, {
+    etag, 'cache-control': 'public, max-age=31536000, immutable',
+    'content-length': body.length, 'x-source-digest': signature(id),
+  });
+}
+
 function readApi(request, response, path, desk) {
   if (path === '/api/scenes') return json(response, 200, desk.list());
   const work = path.match(/^\/api\/desk\/([a-z]+)(\/past)?$/u);
@@ -76,6 +93,8 @@ function readApi(request, response, path, desk) {
     check(Number.isSafeInteger(bins) && bins >= 12 && bins <= 160, 'bad_bins', '波形查询范围不正确');
     return json(response, 200, {id: graph[1], generation: info.generation, bins: waveform(graph[1], bins)});
   }
+  const segment = path.match(/^\/api\/segment\/([a-z]+)\/(\d+)\.pcm$/u);
+  if (segment) return sendSegment(response, segment[1], Number(segment[2]), new URL(request.url, 'http://localhost').search);
   const audio = path.match(/^\/api\/audio\/([a-z]+)\/(\d+)\.wav$/u);
   check(audio, 'missing', '不存在这个入口', 404);
   return sendAudio(request, response, audio[1], Number(audio[2]));

@@ -39,8 +39,15 @@ async function verify(preset) {
     assert.deepEqual(result.rows.filter(row => row.phase === 'safe-audio' && row.category === 'audio')
       .map(row => row.path).sort(), ['/api/audio/chime/1.wav', '/api/audio/paving/1.wav']);
     assert.deepEqual(result.rows.filter(row => row.phase === 'review' && row.category === 'audio'), []);
+    const measureSegments = result.rows.filter(row => row.phase === 'measure' && row.category === 'segment');
+    assert.equal(measureSegments.length, 2);
+    assert.equal(measureSegments.filter(row => row.error || row.status >= 400).length, 0);
+    assert.ok(measureSegments.every(row => row.path.startsWith('/api/segment/')));
+    assert.ok(result.original.measureWire <= 69000);
+    assert.ok(measureSegments.reduce((sum, row) => sum + row.wire, 0) <= 69000);
     if (preset === 'split') {
-      for (const [module, phase] of [['desk', 'setup'], ['graph', 'waveform'], ['audio', 'unsafe-audio'], ['release', 'review']]) {
+      for (const [module, phase] of [['desk', 'setup'], ['graph', 'waveform'], ['audio', 'unsafe-audio'],
+        ['release', 'review'], ['offline', 'waveform']]) {
         const chunk = manifest.split.find(entry => entry.sources.includes('console/' + module + '.js'));
         assert.ok(chunk?.url.startsWith('chunks/'));
         assert.ok(result.rows.some(row => row.path === '/' + chunk.url && row.phase === phase), module);

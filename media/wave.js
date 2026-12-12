@@ -87,6 +87,12 @@ export function wav(id) {
   return result;
 }
 
+export function readPcm(id, from, frames) {
+  const pcm = readSamples(id);
+  if (!pcm) return null;
+  return Buffer.from(pcm.buffer, pcm.byteOffset + from * 2, frames * 2);
+}
+
 export function waveform(id, slots) {
   const pcm = readSamples(id);
   if (!pcm) return null;

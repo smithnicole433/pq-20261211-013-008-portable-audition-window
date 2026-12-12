@@ -32,6 +32,56 @@ async function controls(page, group, patch) {
   }
 }
 
+async function offlineMeasure(page, monitor, measureRows) {
+  await exact(page, 'measure-prepare').waitFor();
+  const prepare = exact(page, 'measure-prepare');
+  const state = exact(page, 'measure-state');
+  const cover = exact(page, 'measure-cover');
+  await cover.first().waitFor();
+  const coverage = await cover.evaluateAll(nodes => nodes.map(node => node.textContent));
+  assert.ok(coverage.length === 2 && coverage.every(text => text.includes('实际覆盖')));
+  monitor.boundary('measure');
+  await prepare.click();
+  await page.waitForFunction(() =>
+    document.querySelector('[data-measure-state]').textContent.includes('可离线试听'));
+  const wire = measureRows()
+    .filter(row => row.phase === 'measure' && row.category === 'segment')
+    .reduce((sum, row) => sum + row.wire, 0);
+  assert.ok(wire <= 69000, '小节切片线上传输 ' + wire + ' 超出预算');
+  await exact(page, 'measure-record').waitFor();
+  assert.match(await exact(page, 'measure-record').textContent(), /不是完整试听确认/u);
+  await monitor.setOffline(true);
+  await exact(page, 'measure-play').click();
+  await page.waitForFunction(() =>
+    document.querySelector('[data-measure-state]').textContent.includes('正在离线播放'));
+  await page.waitForFunction(() =>
+    document.querySelector('[data-measure-state]').textContent.includes('小节已播完'));
+  await monitor.setOffline(false);
+  await exact(page, 'gallery').click();
+  await exact(page, 'audition').click();
+  await exact(page, 'measure-record').waitFor();
+  assert.match(await exact(page, 'measure-state').textContent(), /两轨切片均已齐备/u);
+  assert.equal(await exact(page, 'measure-play').isDisabled(), false);
+  return wire;
+}
+
+async function singleTrackMeasure(page, monitor) {
+  await page.route('**/api/segment/**', async route => {
+    const url = new URL(route.request().url());
+    if (url.pathname.includes('/paving/')) return route.fulfill({status: 503, contentType: 'application/json',
+      body: JSON.stringify({code: 'offline_gap', message: '背景切片暂时不可用'})});
+    return route.continue();
+  });
+  const pick = page.locator('[name="measure-start"]');
+  const option = await pick.locator('option').nth(1).getAttribute('value');
+  await pick.selectOption(option);
+  await exact(page, 'measure-prepare').click();
+  await page.waitForFunction(() =>
+    document.querySelector('[data-measure-state]').textContent.includes('小节未齐备'));
+  assert.equal(await exact(page, 'measure-play').isDisabled(), true);
+  await page.unroute('**/api/segment/**');
+}
+
 async function issueThroughLostReply(page, origin) {
   let prior;
   await page.route('**/api/desk/*/issue', async route => {
@@ -93,6 +143,9 @@ export async function rehearsal(page, origin, monitor) {
   monitor.boundary('safe-audio');
   const safeLabel = await rehear(page);
   const approved = await operation(page, exact(page, 'confirm'), 'hear');
+  const measureWire = await offlineMeasure(page, monitor, () => monitor.rows());
+  monitor.boundary('measure-gap');
+  await singleTrackMeasure(page, monitor);
   monitor.boundary('issue');
   await exact(page, 'gallery').click();
   await page.locator('input[name="exhibit"]').fill('门楼晚场');
@@ -105,7 +158,8 @@ export async function rehearsal(page, origin, monitor) {
   const archive = page.locator('#desk [data-audience]');
   await exact(archive, 'exhibition', released.key).waitFor();
   await exact(archive, 'slip').click();
-  await archive.getByText('完整试听', {exact: false}).waitFor();
+  await archive.locator('.slip-row').first().waitFor();
+  await archive.locator('p', {hasText: '完整试听 · '}).waitFor();
   const download = page.waitForEvent('download');
   await archive.getByRole('link', {name: '下载回执'}).click();
   const file = await download;
@@ -122,7 +176,8 @@ export async function rehearsal(page, origin, monitor) {
   return {
     initial, final: await monitor.metrics(),
     original: {strongLabel, firstBreach: strong.signal.firstBreach, safeLabel, restored,
-      peaks: entry.rehearsal.peaks, key: entry.key, revision: entry.revision, fingerprint: entry.plan.fingerprint},
+      peaks: entry.rehearsal.peaks, key: entry.key, revision: entry.revision, fingerprint: entry.plan.fingerprint,
+      measureWire},
     rows: monitor.rows(),
   };
 }

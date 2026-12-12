@@ -90,8 +90,15 @@ export function transport(host, plan, sources, options) {
     return action('查看' + source.label + '波形', () => showGraph(track),
       {class: 'alt', 'data-graph': track.id});
   });
+  const measureHost = block({});
   host.replaceChildren(h3('试听检查'), mixSummary(plan), status, commands,
-    node('label', {}, '试听位置', cursor, meter), block({class: 'controls'}, ...graphControls), marks, schedule, proof);
+    node('label', {}, '试听位置', cursor, meter), block({class: 'controls'}, ...graphControls), marks, schedule, proof,
+    measureHost);
+  import('./offline.js').then(({measurePanel}) => {
+    if (!options.signal.aborted) measurePanel(measureHost, plan, {signal: options.signal});
+  }).catch(error => {
+    if (!options.signal.aborted) measureHost.textContent = error.message;
+  });
 
   return locked => {
     blocked = locked;
